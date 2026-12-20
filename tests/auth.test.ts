@@ -1,7 +1,3 @@
-import { mkdtemp, readFile, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -18,6 +14,7 @@ import {
   ValidationError,
   verifyPassword,
   type Auth,
+  type SecretStore,
 } from "../src/server/auth";
 import { createTestDb, type TestDb } from "./helpers/testDb";
 
@@ -40,6 +37,26 @@ beforeEach(async () => {
 afterAll(async () => {
   await testDb.close();
 });
+
+function memoryStore(initial?: string): SecretStore & { writes(): number } {
+  let value = initial;
+  let writes = 0;
+  return {
+    async createIfMissing(secret) {
+      if (value === undefined) {
+        value = secret;
+        writes += 1;
+      }
+    },
+    async read() {
+      if (value === undefined) {
+        throw new Error("Секрет не создан");
+      }
+      return value;
+    },
+    writes: () => writes,
+  };
+}
 
 function requestWithCookie(cookie?: string): Request {
   return new Request("http://localhost/dashboard", {
@@ -245,14 +262,19 @@ describe("loadSessionSecret", () => {
   });
 
   it("локально создаёт секрет один раз и дальше читает тот же", async () => {
-    const file = path.join(await mkdtemp(path.join(tmpdir(), "monocloud-")), "data", "secret");
+    const store = memoryStore();
 
-    const first = await loadSessionSecret({}, file);
-    const second = await loadSessionSecret({}, file);
+    const first = await loadSessionSecret({}, store);
+    const second = await loadSessionSecret({}, store);
 
     expect(first).toHaveLength(64);
     expect(second).toBe(first);
-    expect((await readFile(file, "utf8")).trim()).toBe(first);
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(store.writes()).toBe(1);
+  });
+
+  it("повреждённый локальный секрет даёт понятную ошибку", async () => {
+    const store = memoryStore("short");
+
+    await expect(loadSessionSecret({}, store)).rejects.toThrow("повреждён");
   });
 });
