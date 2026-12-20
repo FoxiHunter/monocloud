@@ -7,37 +7,20 @@ import {
   formatRub,
   operationLabel,
 } from "../../lib/format";
+import { loadHistoryPage } from "../../server/history";
 import {
   DEFAULT_RATE_KOP_PER_MIN,
   getBalance,
   grantWelcomeBonus,
   listOperations,
   minutesLeft,
-  type Operation,
 } from "../../server/wallet";
 import { currentUser } from "../session";
 import { SiteHeader } from "../SiteHeader";
 
-const PAGE_SIZE = 10;
-
 type DashboardProps = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
-
-async function loadHistory(
-  userId: string,
-  cursor: string | undefined,
-): Promise<{ operations: Operation[]; hasMore: boolean }> {
-  try {
-    const page = await listOperations(userId, { limit: PAGE_SIZE + 1, cursor });
-    return { operations: page.slice(0, PAGE_SIZE), hasMore: page.length > PAGE_SIZE };
-  } catch (error) {
-    if (error instanceof RangeError) {
-      redirect("/dashboard");
-    }
-    throw error;
-  }
-}
 
 export default async function DashboardPage({ searchParams }: DashboardProps) {
   const user = await currentUser();
@@ -50,8 +33,11 @@ export default async function DashboardPage({ searchParams }: DashboardProps) {
 
   await grantWelcomeBonus(user.id);
   const balance = await getBalance(user.id);
-  const { operations, hasMore } = await loadHistory(user.id, pageCursor);
-  const lastId = operations.at(-1)?.id;
+  const history = await loadHistoryPage(listOperations, user.id, pageCursor);
+  if (history === null) {
+    redirect("/dashboard");
+  }
+  const { operations, nextCursor } = history;
 
   return (
     <>
@@ -71,7 +57,7 @@ export default async function DashboardPage({ searchParams }: DashboardProps) {
           <h2>Баланс</h2>
           <p className="balance">{formatRub(balance)}</p>
           <p className="hint">
-            Хватит на {formatMinutes(minutesLeft(balance))} игры по тарифу{" "}
+            Хватит на {formatMinutes(minutesLeft(balance), "accusative")} игры по тарифу{" "}
             {formatRub(DEFAULT_RATE_KOP_PER_MIN)}/мин
           </p>
         </section>
@@ -79,33 +65,37 @@ export default async function DashboardPage({ searchParams }: DashboardProps) {
         <section className="card">
           <h2>История операций</h2>
           {operations.length === 0 ? (
-            <p className="hint">Операций пока нет</p>
+            <p className="hint">
+              {pageCursor === undefined ? "Операций пока нет" : "Более ранних операций нет"}
+            </p>
           ) : (
-            <table className="history">
-              <thead>
-                <tr>
-                  <th>Дата</th>
-                  <th>Тип</th>
-                  <th>Сумма</th>
-                  <th>Пометка</th>
-                </tr>
-              </thead>
-              <tbody>
-                {operations.map((op) => (
-                  <tr key={op.id}>
-                    <td>{formatDateTime(op.createdAt)}</td>
-                    <td>{operationLabel(op.kind)}</td>
-                    <td className="amount">+{formatRub(op.amountKop)}</td>
-                    <td>{op.note ?? ""}</td>
+            <div className="table-scroll">
+              <table className="history">
+                <thead>
+                  <tr>
+                    <th>Дата</th>
+                    <th>Тип</th>
+                    <th>Сумма</th>
+                    <th>Пометка</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {operations.map((op) => (
+                    <tr key={op.id}>
+                      <td>{formatDateTime(op.createdAt)}</td>
+                      <td>{operationLabel(op.kind)}</td>
+                      <td className="amount">+{formatRub(op.amountKop)}</td>
+                      <td>{op.note ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           <p className="pager">
             {pageCursor !== undefined && <Link href="/dashboard">К последним операциям</Link>}
-            {hasMore && lastId !== undefined && (
-              <Link href={`/dashboard?cursor=${lastId}`}>Более ранние операции</Link>
+            {nextCursor !== null && (
+              <Link href={`/dashboard?cursor=${nextCursor}`}>Более ранние операции</Link>
             )}
           </p>
         </section>
