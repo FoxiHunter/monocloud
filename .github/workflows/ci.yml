@@ -19,3 +19,5 @@ jobs:
         run: npm run typecheck
       - name: Запуск тестов (Vitest)
         run: npm test
+      - name: Сборка приложения (next build)
+        run: npm run build
