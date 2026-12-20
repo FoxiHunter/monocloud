@@ -1,4 +1,8 @@
+import path from "node:path";
+
 import pg from "pg";
+
+import { createLocalDb } from "./localDb";
 
 export type Row = Record<string, unknown>;
 
@@ -53,15 +57,22 @@ export function createPool(connectionString: string): pg.Pool {
   return pool;
 }
 
-let defaultDb: Db | undefined;
+export const LOCAL_DATA_DIR = path.join(process.cwd(), ".data", "pglite");
+
+export function createDefaultDb(env: Record<string, string | undefined> = process.env): Db {
+  const connectionString = env.DATABASE_URL;
+  if (connectionString) {
+    return createPgDb(createPool(connectionString));
+  }
+  if (env.VERCEL) {
+    throw new Error("Не задана переменная окружения DATABASE_URL");
+  }
+  return createLocalDb(LOCAL_DATA_DIR);
+}
+
+const globalStore = globalThis as typeof globalThis & { monocloudDb?: Db };
 
 export function getDb(): Db {
-  if (defaultDb === undefined) {
-    const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) {
-      throw new Error("Не задана переменная окружения DATABASE_URL");
-    }
-    defaultDb = createPgDb(createPool(connectionString));
-  }
-  return defaultDb;
+  globalStore.monocloudDb ??= createDefaultDb();
+  return globalStore.monocloudDb;
 }

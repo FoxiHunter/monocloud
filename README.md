@@ -2,29 +2,51 @@
 
 Я развиваю MonoCloud, сервис облачного гейминга. Игрок подключает Steam, пополняет баланс и играет в браузере по тарифу 0,70 ₽ за минуту. Прототип сайта работает на Vercel: [monocloud.vercel.app](https://monocloud.vercel.app/).
 
-В прототипе баланс и журнал операций хранятся в браузере. В этом репозитории я собираю серверную часть по архитектуре из КТ3. Каждый модуль приходит через отдельную ветку и pull request с тестами, CI и ревью.
+В прототипе вход, баланс и журнал операций хранятся в браузере. В этом репозитории я собираю серверную часть и личный кабинет по архитектуре из КТ3. Каждая задача приходит через отдельную ветку и pull request с тестами, CI и ревью.
 
 ## Стек
 
-- TypeScript, Node.js 24.
-- PostgreSQL для баланса и журнала операций.
+- Next.js 16 (App Router) и React 19, TypeScript, Node.js 24.
+- PostgreSQL для пользователей, баланса и журнала операций. Локально вместо сервера PostgreSQL работает PGlite.
 - Vitest для модульных тестов, ESLint для проверки стиля, `tsc` для проверки типов.
 - GitHub Actions для CI.
 
-## Установка
+## Запуск
+
+Нужен Node.js 24 или новее. Устанавливать PostgreSQL не нужно.
 
 ```bash
 npm install
+npm run dev
 ```
+
+После запуска откройте [http://localhost:3000](http://localhost:3000). Без входа сайт отправит на страницу входа. Нажмите «Зарегистрироваться», введите email, никнейм и пароль не короче 8 символов, и откроется кабинет.
+
+Если переменная `DATABASE_URL` не задана, сервер создаёт локальную базу PGlite в папке `.data/` и сам применяет к ней `db/schema.sql`. Там же лежит секрет для подписи cookie сессии. Чтобы начать с чистой базы, остановите сервер и удалите папку `.data/`.
+
+Проверить продакшен-сборку можно так:
+
+```bash
+npm run build
+npm start
+```
+
+## Переменные окружения
+
+Локально переменные не нужны. На Vercel без них сервер не запустится.
+
+| Переменная | Зачем |
+| --- | --- |
+| `DATABASE_URL` | Строка подключения к PostgreSQL. Схему из `db/schema.sql` нужно один раз применить к базе. |
+| `SESSION_SECRET` | Ключ подписи cookie сессии, не короче 32 символов. |
 
 ## Модули
 
 | Модуль | Файл | Что делает |
 | --- | --- | --- |
+| `auth` | `src/server/auth.ts` | Регистрация, вход, хэширование пароля, подписанная cookie сессии. Интерфейс описан в [архитектуре](docs/architecture.md#auth). |
 | `wallet` | `src/server/wallet.ts` | Баланс игрока, журнал операций, приветственный бонус 42 ₽, число полных минут по тарифу. Интерфейс описан в [архитектуре](docs/architecture.md#wallet). |
-| `db` | `src/server/db.ts` | Запросы к PostgreSQL и транзакции. Строку подключения берёт из переменной окружения `DATABASE_URL`. |
-
-Схема таблиц `users` и `operations` лежит в `db/schema.sql`.
+| `db` | `src/server/db.ts`, `src/server/localDb.ts` | Запросы к PostgreSQL и транзакции. С `DATABASE_URL` работает через `pg`, без него через локальный PGlite. |
 
 ## Тесты
 
@@ -32,13 +54,14 @@ npm install
 npm test
 ```
 
-Для тестов не нужен установленный PostgreSQL. Vitest поднимает PGlite, это PostgreSQL, собранный в WebAssembly, и применяет к нему `db/schema.sql`. Так тесты проверяют настоящие ограничения базы: `UNIQUE` на ключ операции, `CHECK` на сумму и откат транзакции.
+Для тестов не нужен установленный PostgreSQL. Vitest поднимает PGlite, это PostgreSQL, собранный в WebAssembly, и применяет к нему `db/schema.sql`. Так тесты проверяют настоящие ограничения базы: `UNIQUE` на email и ключ операции, `CHECK` на сумму и откат транзакции.
 
-## Проверка стиля и типов
+## Проверка стиля, типов и сборки
 
 ```bash
 npm run lint
 npm run typecheck
+npm run build
 ```
 
 ## Структура проекта
@@ -47,17 +70,21 @@ npm run typecheck
 monocloud/
   README.md
   package.json             # зависимости и команды
+  next.config.ts           # настройки Next.js
   tsconfig.json            # настройки TypeScript
   eslint.config.js         # правила ESLint
   db/schema.sql            # таблицы users и operations
-  src/server/
-    db.ts                  # подключение к PostgreSQL, транзакции
-    wallet.ts              # баланс, журнал, бонус, минуты
-  tests/
-    wallet.test.ts         # модульные тесты wallet (Vitest)
-    helpers/testDb.ts      # тестовая база PGlite
-  docs/                    # бэклог, доска, спринт, требования, архитектура
-  .github/workflows/ci.yml # CI: ESLint + tsc + Vitest
+  src/
+    app/                   # страницы Next.js: вход, регистрация, кабинет
+    lib/                   # правила, общие для сервера и браузера
+    server/
+      auth.ts              # регистрация, вход, сессия
+      wallet.ts            # баланс, журнал, бонус, минуты
+      db.ts                # подключение к PostgreSQL, транзакции
+      localDb.ts           # локальная база PGlite
+  tests/                   # модульные тесты (Vitest)
+  docs/                    # бэклог, доска, спринты, требования, архитектура, отчёты
+  .github/workflows/ci.yml # CI: ESLint + tsc + Vitest + next build
 ```
 
 ## Документация

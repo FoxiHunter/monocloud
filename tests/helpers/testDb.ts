@@ -1,21 +1,7 @@
-import { readFile } from "node:fs/promises";
-
 import { PGlite } from "@electric-sql/pglite";
 
-import type { Db, Queryable, Row } from "../../src/server/db";
-
-const schemaUrl = new URL("../../db/schema.sql", import.meta.url);
-
-type PgliteQuery = Pick<PGlite, "query">;
-
-function asQueryable(target: PgliteQuery): Queryable {
-  return {
-    async query<T extends Row>(text: string, params?: unknown[]) {
-      const result = await target.query<T>(text, params);
-      return { rows: result.rows };
-    },
-  };
-}
+import type { Db, Row } from "../../src/server/db";
+import { applySchema, createPgliteDb } from "../../src/server/localDb";
 
 export type TestDb = {
   db: Db;
@@ -27,15 +13,10 @@ export type TestDb = {
 
 export async function createTestDb(): Promise<TestDb> {
   const pglite = await PGlite.create();
-  await pglite.exec(await readFile(schemaUrl, "utf8"));
-
-  const db: Db = {
-    ...asQueryable(pglite),
-    transaction: (fn) => pglite.transaction((tx) => fn(asQueryable(tx))),
-  };
+  await applySchema(pglite);
 
   return {
-    db,
+    db: createPgliteDb(pglite),
     pglite,
     async reset() {
       await pglite.exec("TRUNCATE operations, users RESTART IDENTITY CASCADE");

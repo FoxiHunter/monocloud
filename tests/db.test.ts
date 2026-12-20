@@ -1,7 +1,14 @@
+import { existsSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { PGlite } from "@electric-sql/pglite";
 import type pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createPgDb, createPool, getDb } from "../src/server/db";
+import { createDefaultDb, createPgDb, createPool } from "../src/server/db";
+import { applySchema, createLocalDb } from "../src/server/localDb";
 
 function fakePool(failOn?: string) {
   const calls: string[] = [];
@@ -26,7 +33,6 @@ function fakePool(failOn?: string) {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllEnvs();
 });
 
 describe("createPgDb.transaction", () => {
@@ -94,10 +100,40 @@ describe("createPool", () => {
   });
 });
 
-describe("getDb", () => {
-  it("без DATABASE_URL бросает понятную ошибку", () => {
-    vi.stubEnv("DATABASE_URL", "");
+describe("createDefaultDb", () => {
+  it("на Vercel без DATABASE_URL бросает понятную ошибку", () => {
+    expect(() => createDefaultDb({ VERCEL: "1" })).toThrow(
+      "Не задана переменная окружения DATABASE_URL",
+    );
+  });
+});
 
-    expect(() => getDb()).toThrow("Не задана переменная окружения DATABASE_URL");
+describe("createLocalDb", () => {
+  it("при первом запросе создаёт папку данных и таблицы", async () => {
+    const dataDir = path.join(await mkdtemp(path.join(tmpdir(), "monocloud-")), "pglite");
+    const db = createLocalDb(dataDir);
+
+    const { rows } = await db.query<{ total: number }>(
+      "SELECT count(*)::int AS total FROM operations",
+    );
+
+    expect(rows).toEqual([{ total: 0 }]);
+    expect(existsSync(dataDir)).toBe(true);
+  });
+
+  it("повторное применение схемы не ломает существующую базу", async () => {
+    const pglite = await PGlite.create();
+    await applySchema(pglite);
+    await pglite.query(
+      "INSERT INTO users (email, handle, display_name, password_hash) VALUES ($1, $2, $2, $3)",
+      ["player@monocloud.test", "player", "hash"],
+    );
+
+    await expect(applySchema(pglite)).resolves.toBeUndefined();
+    const { rows } = await pglite.query<{ total: number }>(
+      "SELECT count(*)::int AS total FROM users",
+    );
+    expect(rows).toEqual([{ total: 1 }]);
+    await pglite.close();
   });
 });

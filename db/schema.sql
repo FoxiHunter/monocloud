@@ -1,4 +1,4 @@
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
     email text NOT NULL UNIQUE,
     handle text NOT NULL,
@@ -8,7 +8,7 @@ CREATE TABLE users (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE operations (
+CREATE TABLE IF NOT EXISTS operations (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id text NOT NULL REFERENCES users (id),
     kind text NOT NULL CHECK (kind IN ('topup', 'bonus')),
@@ -18,5 +18,5 @@ CREATE TABLE operations (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX operations_user_created_idx
+CREATE INDEX IF NOT EXISTS operations_user_created_idx
     ON operations (user_id, created_at DESC, id DESC);
