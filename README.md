@@ -68,3 +68,4 @@ monocloud/
 - [Требования (user stories)](docs/requirements.md)
 - [Архитектура и интерфейсы модулей](docs/architecture.md)
 - [Настройка Git и рабочий процесс](docs/git-setup.md)
+- [Отчёт по КТ4: модуль wallet, тесты, CI и ревью](docs/kt4.md)
