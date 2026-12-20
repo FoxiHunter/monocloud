@@ -199,6 +199,18 @@ describe("applyOperation", () => {
   });
 });
 
+describe("ограничения базы", () => {
+  it("CHECK не даёт балансу уйти ниже нуля", async () => {
+    const userId = await testDb.createUser("player@monocloud.test");
+
+    await expect(
+      testDb.pglite.query("UPDATE users SET balance_kop = -1 WHERE id = $1", [userId]),
+    ).rejects.toMatchObject({ code: "23514" });
+
+    expect(await wallet.getBalance(userId)).toBe(0);
+  });
+});
+
 describe("grantWelcomeBonus", () => {
   it("начисляет новому игроку 42 ₽ с пометкой «60 минут»", async () => {
     const userId = await testDb.createUser("new@monocloud.test");
