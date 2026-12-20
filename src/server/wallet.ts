@@ -24,19 +24,28 @@ export type ApplyResult = {
   duplicate: boolean;
 };
 
+export type ListOptions = {
+  limit?: number;
+  cursor?: string;
+};
+
 export type Wallet = {
   getBalance(userId: string): Promise<number>;
   grantWelcomeBonus(userId: string): Promise<Operation>;
   applyOperation(op: OperationInput): Promise<ApplyResult>;
+  listOperations(userId: string, opts?: ListOptions): Promise<Operation[]>;
 };
 
 export const DEFAULT_RATE_KOP_PER_MIN = 70;
 export const WELCOME_BONUS_KOP = 4_200;
 export const WELCOME_BONUS_NOTE = "60 минут";
+export const DEFAULT_PAGE_SIZE = 20;
+export const MAX_PAGE_SIZE = 100;
 
 const OPERATION_KINDS: readonly OperationKind[] = ["topup", "bonus"];
 const OPERATION_COLUMNS = "id, user_id, kind, amount_kop, note, created_at";
 const FOREIGN_KEY_VIOLATION = "23503";
+const CURSOR_PATTERN = /^[1-9][0-9]{0,17}$/;
 
 type OperationRow = {
   id: string | number;
@@ -186,7 +195,47 @@ export function createWallet(db: Db): Wallet {
     return operation;
   }
 
-  return { getBalance, grantWelcomeBonus, applyOperation };
+  async function listOperations(userId: string, opts: ListOptions = {}): Promise<Operation[]> {
+    const limit = opts.limit ?? DEFAULT_PAGE_SIZE;
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
+      throw new RangeError(`Лимит должен быть целым числом от 1 до ${MAX_PAGE_SIZE}: ${limit}`);
+    }
+
+    if (opts.cursor === undefined) {
+      const { rows } = await db.query<OperationRow>(
+        `SELECT ${OPERATION_COLUMNS} FROM operations
+         WHERE user_id = $1
+         ORDER BY created_at DESC, id DESC
+         LIMIT $2`,
+        [userId, limit],
+      );
+      return rows.map(toOperation);
+    }
+
+    const cursor = opts.cursor;
+    if (!CURSOR_PATTERN.test(cursor)) {
+      throw new RangeError(`Некорректный курсор: ${cursor}`);
+    }
+    const { rows: anchor } = await db.query(
+      "SELECT 1 FROM operations WHERE id = $1 AND user_id = $2",
+      [cursor, userId],
+    );
+    if (anchor.length === 0) {
+      throw new RangeError(`Курсор не найден в журнале игрока: ${cursor}`);
+    }
+
+    const { rows } = await db.query<OperationRow>(
+      `SELECT ${OPERATION_COLUMNS} FROM operations
+       WHERE user_id = $1
+         AND (created_at, id) < (SELECT created_at, id FROM operations WHERE id = $2)
+       ORDER BY created_at DESC, id DESC
+       LIMIT $3`,
+      [userId, cursor, limit],
+    );
+    return rows.map(toOperation);
+  }
+
+  return { getBalance, grantWelcomeBonus, applyOperation, listOperations };
 }
 
 let defaultWallet: Wallet | undefined;
@@ -206,4 +255,8 @@ export function grantWelcomeBonus(userId: string): Promise<Operation> {
 
 export function applyOperation(op: OperationInput): Promise<ApplyResult> {
   return wallet().applyOperation(op);
+}
+
+export function listOperations(userId: string, opts?: ListOptions): Promise<Operation[]> {
+  return wallet().listOperations(userId, opts);
 }

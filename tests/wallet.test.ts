@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   createWallet,
+  MAX_PAGE_SIZE,
   minutesLeft,
   OperationConflictError,
   UserNotFoundError,
@@ -239,5 +240,101 @@ describe("grantWelcomeBonus", () => {
     await expect(wallet.grantWelcomeBonus("missing-user")).rejects.toBeInstanceOf(
       UserNotFoundError,
     );
+  });
+});
+
+describe("listOperations", () => {
+  it("для пустого журнала возвращает пустой массив", async () => {
+    const userId = await testDb.createUser("empty@monocloud.test");
+
+    expect(await wallet.listOperations(userId)).toEqual([]);
+  });
+
+  it("ставит новые операции сверху, бонус идёт отдельной строкой", async () => {
+    const userId = await testDb.createUser("player@monocloud.test");
+    await wallet.grantWelcomeBonus(userId);
+    await wallet.applyOperation(topup(userId, 10_000, "topup:pay-1"));
+
+    const list = await wallet.listOperations(userId);
+
+    expect(list.map((op) => [op.kind, op.amountKop, op.note])).toEqual([
+      ["topup", 10_000, undefined],
+      ["bonus", 4_200, "60 минут"],
+    ]);
+  });
+
+  it("при одинаковом времени упорядочивает по id, в том числе через курсор", async () => {
+    const userId = await testDb.createUser("player@monocloud.test");
+    await testDb.pglite.query(
+      `INSERT INTO operations (user_id, kind, amount_kop, key, created_at)
+       VALUES ($1, 'topup', 100, 'same:a', $2), ($1, 'topup', 200, 'same:b', $2)`,
+      [userId, "2026-11-02T10:00:00Z"],
+    );
+
+    const list = await wallet.listOperations(userId);
+    const firstPage = await wallet.listOperations(userId, { limit: 1 });
+    const nextPage = await wallet.listOperations(userId, { limit: 1, cursor: firstPage[0]?.id });
+
+    expect(list.map((op) => op.amountKop)).toEqual([200, 100]);
+    expect(firstPage.map((op) => op.amountKop)).toEqual([200]);
+    expect(nextPage.map((op) => op.amountKop)).toEqual([100]);
+  });
+
+  it("отдаёт журнал порциями по курсору без пропусков и повторов", async () => {
+    const userId = await testDb.createUser("player@monocloud.test");
+    for (let i = 1; i <= 5; i += 1) {
+      await wallet.applyOperation(topup(userId, i * 10_000, `topup:pay-${i}`));
+    }
+
+    const pages: number[][] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await wallet.listOperations(userId, { limit: 2, cursor });
+      if (page.length === 0) {
+        break;
+      }
+      pages.push(page.map((op) => op.amountKop / 10_000));
+      cursor = page.at(-1)?.id;
+    }
+
+    expect(pages).toEqual([[5, 4], [3, 2], [1]]);
+  });
+
+  it("показывает только операции своего игрока", async () => {
+    const userId = await testDb.createUser("player@monocloud.test");
+    const otherId = await testDb.createUser("other@monocloud.test");
+    await wallet.applyOperation(topup(userId, 10_000, "topup:pay-1"));
+    await wallet.applyOperation(topup(otherId, 20_000, "topup:pay-2"));
+
+    const list = await wallet.listOperations(userId);
+
+    expect(list).toHaveLength(1);
+    expect(list[0]?.userId).toBe(userId);
+  });
+
+  it.each([0, MAX_PAGE_SIZE + 1, 1.5, Number.NaN])("отклоняет лимит %s", async (limit) => {
+    const userId = await testDb.createUser("player@monocloud.test");
+
+    await expect(wallet.listOperations(userId, { limit })).rejects.toBeInstanceOf(RangeError);
+  });
+
+  it("принимает граничные лимиты 1 и 100", async () => {
+    const userId = await testDb.createUser("player@monocloud.test");
+    await wallet.grantWelcomeBonus(userId);
+
+    expect(await wallet.listOperations(userId, { limit: 1 })).toHaveLength(1);
+    expect(await wallet.listOperations(userId, { limit: MAX_PAGE_SIZE })).toHaveLength(1);
+  });
+
+  it("отклоняет курсор неверного формата, чужой или несуществующий", async () => {
+    const userId = await testDb.createUser("player@monocloud.test");
+    const otherId = await testDb.createUser("other@monocloud.test");
+    const { operation: foreign } = await wallet.applyOperation(
+      topup(otherId, 10_000, "topup:pay-1"),
+    );
+
+    for (const cursor of ["abc", "0", "-1", "1.5", "", "999999", foreign.id]) {
+      await expect(wallet.listOperations(userId, { cursor })).rejects.toBeInstanceOf(RangeError);
+    }
   });
 });
