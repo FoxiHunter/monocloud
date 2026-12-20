@@ -2,6 +2,12 @@ import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import {
+  MAX_HANDLE_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  MIN_HANDLE_LENGTH,
+  MIN_PASSWORD_LENGTH,
+} from "../lib/authRules";
 import { getDb, type Db } from "./db";
 
 export type User = {
@@ -28,9 +34,6 @@ export type Auth = {
 
 export const SESSION_COOKIE = "monocloud_session";
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
-export const MIN_PASSWORD_LENGTH = 8;
-export const MAX_PASSWORD_LENGTH = 128;
-export const LOCAL_SECRET_FILE = path.join(process.cwd(), ".data", "session-secret");
 
 const SCRYPT_COST = 16_384;
 const SCRYPT_BLOCK_SIZE = 8;
@@ -38,7 +41,10 @@ const SCRYPT_PARALLELISM = 1;
 const KEY_LENGTH = 64;
 const MIN_SECRET_LENGTH = 32;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const HANDLE_PATTERN = /^[\p{L}\p{N}_-]{3,24}$/u;
+const HANDLE_PATTERN = new RegExp(
+  `^[\\p{L}\\p{N}_-]{${MIN_HANDLE_LENGTH},${MAX_HANDLE_LENGTH}}$`,
+  "u",
+);
 const USER_COLUMNS = "id, email, handle, display_name";
 
 type UserRow = {
@@ -208,7 +214,7 @@ function validateRegistration(input: RegistrationInput): RegistrationInput {
   if (!HANDLE_PATTERN.test(handle)) {
     throw new ValidationError(
       "handle",
-      "Никнейм: от 3 до 24 символов, буквы, цифры, дефис и подчёркивание",
+      `Никнейм: от ${MIN_HANDLE_LENGTH} до ${MAX_HANDLE_LENGTH} символов, буквы, цифры, дефис и подчёркивание`,
     );
   }
   const length = input.password.length;
@@ -306,9 +312,37 @@ export function createAuth(db: Db, getSecret: () => Promise<string>): Auth {
   };
 }
 
+export type SecretStore = {
+  createIfMissing(secret: string): Promise<void>;
+  read(): Promise<string>;
+};
+
+function hasCode(error: unknown, code: string): boolean {
+  return error instanceof Error && "code" in error && error.code === code;
+}
+
+const localSecretStore: SecretStore = {
+  async createIfMissing(secret) {
+    await mkdir(path.join(process.cwd(), ".data"), { recursive: true });
+    try {
+      await writeFile(path.join(process.cwd(), ".data", "session-secret"), secret, {
+        flag: "wx",
+        mode: 0o600,
+      });
+    } catch (error) {
+      if (!hasCode(error, "EEXIST")) {
+        throw error;
+      }
+    }
+  },
+  async read() {
+    return readFile(path.join(process.cwd(), ".data", "session-secret"), "utf8");
+  },
+};
+
 export async function loadSessionSecret(
   env: Record<string, string | undefined> = process.env,
-  localFile: string = LOCAL_SECRET_FILE,
+  store: SecretStore = localSecretStore,
 ): Promise<string> {
   const fromEnv = env.SESSION_SECRET;
   if (fromEnv) {
@@ -320,15 +354,12 @@ export async function loadSessionSecret(
   if (env.VERCEL) {
     throw new Error("Не задана переменная окружения SESSION_SECRET");
   }
-  await mkdir(path.dirname(localFile), { recursive: true });
-  try {
-    await writeFile(localFile, randomBytes(32).toString("hex"), { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) {
-      throw error;
-    }
+  await store.createIfMissing(randomBytes(32).toString("hex"));
+  const secret = (await store.read()).trim();
+  if (secret.length < MIN_SECRET_LENGTH) {
+    throw new Error("Локальный секрет сессии в .data/session-secret повреждён");
   }
-  return (await readFile(localFile, "utf8")).trim();
+  return secret;
 }
 
 let defaultSecret: Promise<string> | undefined;

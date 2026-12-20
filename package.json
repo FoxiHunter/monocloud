@@ -2,21 +2,25 @@
   "name": "monocloud",
   "version": "0.1.0",
   "private": true,
-  "description": "Серверные модули MonoCloud: сервис облачного гейминга",
+  "description": "MonoCloud: личный кабинет сервиса облачного гейминга",
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.3",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "eslint": "^10.17.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
@@ -24,6 +28,10 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "pg": "^8.23.1"
+    "@electric-sql/pglite": "^0.6.3",
+    "next": "^16.5.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
