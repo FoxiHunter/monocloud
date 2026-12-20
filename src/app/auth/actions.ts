@@ -9,27 +9,15 @@ import {
   EmailTakenError,
   registerUser,
   SESSION_COOKIE,
-  SESSION_TTL_SECONDS,
+  sessionCookieOptions,
   ValidationError,
 } from "../../server/auth";
 import type { FormState } from "./formState";
 
-const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
-
-async function isLocalHost(): Promise<boolean> {
-  const host = (await headers()).get("host") ?? "";
-  return LOCAL_HOSTS.some((name) => host === name || host.startsWith(`${name}:`));
-}
-
 async function startSession(userId: string): Promise<void> {
   const token = await createSession(userId);
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: !(await isLocalHost()),
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_TTL_SECONDS,
-  });
+  const host = (await headers()).get("host");
+  (await cookies()).set(SESSION_COOKIE, token, sessionCookieOptions(host));
 }
 
 function field(form: FormData, name: string): string {

@@ -10,12 +10,14 @@ import {
   readSessionToken,
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
+  sessionCookieOptions,
   UnauthorizedError,
   ValidationError,
   verifyPassword,
   type Auth,
   type SecretStore,
 } from "../src/server/auth";
+import { MAX_PASSWORD_LENGTH } from "../src/lib/authRules";
 import { createTestDb, type TestDb } from "./helpers/testDb";
 
 const SECRET = "test-secret-for-monocloud-sessions-0001";
@@ -212,6 +214,41 @@ describe("authenticate", () => {
     expect(await auth.authenticate("player@monocloud.test", "wrong horse")).toBeNull();
     expect(await auth.authenticate("ghost@monocloud.test", "correct horse")).toBeNull();
   });
+
+  it("пускает с паролем максимальной длины и сразу отклоняет более длинный", async () => {
+    const longest = "x".repeat(MAX_PASSWORD_LENGTH);
+    await auth.registerUser({ email: "long@monocloud.test", handle: "long", password: longest });
+
+    expect(await auth.authenticate("long@monocloud.test", longest)).not.toBeNull();
+    expect(await auth.authenticate("long@monocloud.test", `${longest}x`)).toBeNull();
+    expect(await auth.authenticate("long@monocloud.test", "x".repeat(1_000_000))).toBeNull();
+  });
+});
+
+describe("sessionCookieOptions", () => {
+  it("всегда ставит HttpOnly, SameSite=Lax и срок 7 дней", () => {
+    expect(sessionCookieOptions("monocloud.vercel.app")).toEqual({
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: SESSION_TTL_SECONDS,
+    });
+  });
+
+  it.each(["localhost", "localhost:3000", "127.0.0.1:3000", "[::1]:3000"])(
+    "на локальном хосте %s отключает Secure",
+    (host) => {
+      expect(sessionCookieOptions(host).secure).toBe(false);
+    },
+  );
+
+  it.each([null, "", "monocloud.vercel.app", "localhost.example.com", "127.0.0.10:3000"])(
+    "на остальных хостах (%j) оставляет Secure",
+    (host) => {
+      expect(sessionCookieOptions(host).secure).toBe(true);
+    },
+  );
 });
 
 describe("getSessionUser и requireUser", () => {
