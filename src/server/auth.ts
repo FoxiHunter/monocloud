@@ -201,6 +201,33 @@ export function readCookie(header: string | null, name: string): string | undefi
   return undefined;
 }
 
+export type SessionCookieOptions = {
+  httpOnly: true;
+  secure: boolean;
+  sameSite: "lax";
+  path: "/";
+  maxAge: number;
+};
+
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+export function isLocalHost(host: string | null): boolean {
+  if (!host) {
+    return false;
+  }
+  return LOCAL_HOSTS.some((name) => host === name || host.startsWith(`${name}:`));
+}
+
+export function sessionCookieOptions(host: string | null): SessionCookieOptions {
+  return {
+    httpOnly: true,
+    secure: !isLocalHost(host),
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_TTL_SECONDS,
+  };
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
@@ -262,6 +289,9 @@ export function createAuth(db: Db, getSecret: () => Promise<string>): Auth {
   }
 
   async function authenticate(email: string, password: string): Promise<User | null> {
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      return null;
+    }
     const { rows } = await db.query<UserRow & { password_hash: string }>(
       `SELECT ${USER_COLUMNS}, password_hash FROM users WHERE email = $1`,
       [normalizeEmail(email)],
