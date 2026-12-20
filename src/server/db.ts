@@ -45,6 +45,14 @@ export function createPgDb(pool: pg.Pool): Db {
   };
 }
 
+export function createPool(connectionString: string): pg.Pool {
+  const pool = new pg.Pool({ connectionString });
+  pool.on("error", (error) => {
+    console.error("Оборвалось простаивающее соединение с PostgreSQL", error);
+  });
+  return pool;
+}
+
 let defaultDb: Db | undefined;
 
 export function getDb(): Db {
@@ -53,7 +61,7 @@ export function getDb(): Db {
     if (!connectionString) {
       throw new Error("Не задана переменная окружения DATABASE_URL");
     }
-    defaultDb = createPgDb(new pg.Pool({ connectionString }));
+    defaultDb = createPgDb(createPool(connectionString));
   }
   return defaultDb;
 }
