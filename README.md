@@ -17,11 +17,22 @@
 npm install
 ```
 
+## Модули
+
+| Модуль | Файл | Что делает |
+| --- | --- | --- |
+| `wallet` | `src/server/wallet.ts` | Баланс игрока, журнал операций, приветственный бонус 42 ₽, число полных минут по тарифу. Интерфейс описан в [архитектуре](docs/architecture.md#wallet). |
+| `db` | `src/server/db.ts` | Запросы к PostgreSQL и транзакции. Строку подключения берёт из переменной окружения `DATABASE_URL`. |
+
+Схема таблиц `users` и `operations` лежит в `db/schema.sql`.
+
 ## Тесты
 
 ```bash
 npm test
 ```
+
+Для тестов не нужен установленный PostgreSQL. Vitest поднимает PGlite, это PostgreSQL, собранный в WebAssembly, и применяет к нему `db/schema.sql`. Так тесты проверяют настоящие ограничения базы: `UNIQUE` на ключ операции, `CHECK` на сумму и откат транзакции.
 
 ## Проверка стиля и типов
 
@@ -38,7 +49,15 @@ monocloud/
   package.json             # зависимости и команды
   tsconfig.json            # настройки TypeScript
   eslint.config.js         # правила ESLint
+  db/schema.sql            # таблицы users и operations
+  src/server/
+    db.ts                  # подключение к PostgreSQL, транзакции
+    wallet.ts              # баланс, журнал, бонус, минуты
+  tests/
+    wallet.test.ts         # модульные тесты wallet (Vitest)
+    helpers/testDb.ts      # тестовая база PGlite
   docs/                    # бэклог, доска, спринт, требования, архитектура
+  .github/workflows/ci.yml # CI: ESLint + tsc + Vitest
 ```
 
 ## Документация
