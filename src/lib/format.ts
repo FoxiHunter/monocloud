@@ -16,6 +16,8 @@ const OPERATION_LABELS: Record<OperationKind, string> = {
 
 const pluralRules = new Intl.PluralRules("ru-RU");
 
+const integerFormat = new Intl.NumberFormat("ru-RU");
+
 const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
   day: "2-digit",
   month: "2-digit",
@@ -35,8 +37,13 @@ export function formatRub(amountKop: number): string {
   }).format(amountKop / 100);
 }
 
-export function formatMinutes(minutes: number): string {
-  return `${minutes} ${MINUTE_FORMS[pluralRules.select(minutes)]}`;
+export function formatMinutes(
+  minutes: number,
+  grammaticalCase: "nominative" | "accusative" = "nominative",
+): string {
+  const rule = pluralRules.select(minutes);
+  const form = rule === "one" && grammaticalCase === "accusative" ? "минуту" : MINUTE_FORMS[rule];
+  return `${integerFormat.format(minutes)} ${form}`;
 }
 
 export function formatDateTime(iso: string): string {

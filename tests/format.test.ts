@@ -35,6 +35,17 @@ describe("formatMinutes", () => {
   ])("%i → %s", (minutes, expected) => {
     expect(formatMinutes(minutes)).toBe(expected);
   });
+
+  it("в винительном падеже меняет только форму единственного числа", () => {
+    expect(formatMinutes(1, "accusative")).toBe("1 минуту");
+    expect(formatMinutes(21, "accusative")).toBe("21 минуту");
+    expect(formatMinutes(11, "accusative")).toBe("11 минут");
+    expect(formatMinutes(142, "accusative")).toBe("142 минуты");
+  });
+
+  it("разбивает тысячи пробелом", () => {
+    expect(formatMinutes(11_202)).toBe(`11${NBSP}202 минуты`);
+  });
 });
 
 describe("formatDateTime", () => {

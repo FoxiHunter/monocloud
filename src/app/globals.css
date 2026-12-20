@@ -61,6 +61,7 @@ a {
   width: min(960px, 100% - 32px);
   margin: 32px auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -196,4 +197,24 @@ a {
   display: flex;
   gap: 16px;
   margin: 16px 0 0;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+@media (max-width: 480px) {
+  .card {
+    padding: 16px;
+  }
+
+  .history th,
+  .history td {
+    padding: 8px 4px;
+    font-size: 13px;
+  }
+
+  .balance {
+    font-size: 32px;
+  }
 }
