@@ -1,12 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import {
-  formatDateTime,
-  formatMinutes,
-  formatRub,
-  operationLabel,
-} from "../../lib/format";
+import { formatMinutes, formatRub } from "../../lib/format";
 import { loadHistoryPage } from "../../server/history";
 import {
   DEFAULT_RATE_KOP_PER_MIN,
@@ -17,6 +12,7 @@ import {
 } from "../../server/wallet";
 import { currentUser } from "../session";
 import { SiteHeader } from "../SiteHeader";
+import { HistoryTable } from "./HistoryTable";
 
 type DashboardProps = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
@@ -64,34 +60,7 @@ export default async function DashboardPage({ searchParams }: DashboardProps) {
 
         <section className="card">
           <h2>История операций</h2>
-          {operations.length === 0 ? (
-            <p className="hint">
-              {pageCursor === undefined ? "Операций пока нет" : "Более ранних операций нет"}
-            </p>
-          ) : (
-            <div className="table-scroll">
-              <table className="history">
-                <thead>
-                  <tr>
-                    <th>Дата</th>
-                    <th>Тип</th>
-                    <th>Сумма</th>
-                    <th>Пометка</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {operations.map((op) => (
-                    <tr key={op.id}>
-                      <td>{formatDateTime(op.createdAt)}</td>
-                      <td>{operationLabel(op.kind)}</td>
-                      <td className="amount">+{formatRub(op.amountKop)}</td>
-                      <td>{op.note ?? ""}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <HistoryTable operations={operations} isFirstPage={pageCursor === undefined} />
           <p className="pager">
             {pageCursor !== undefined && <Link href="/dashboard">К последним операциям</Link>}
             {nextCursor !== null && (
